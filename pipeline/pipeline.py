@@ -40,18 +40,32 @@ VARIANTS = [
 ]
 
 
-def process(frame, t):
-    """Перетворення одного кадру: лінія підрахунку й мітка часу.
+sys.path.insert(0, "ai")             # модуль ai/detect.py
+from detect import Detector  # noqa: E402
 
-    У ЛР 4 сюди підключається модель ONNX.
-    """
+MODEL, THREADS = "float32", 1        # після кроку 4 — варіант з ADR-0007
+ANALYSIS_FPS = 3                     # частота аналізу f_а: 1/f_а ≈ 333 мс ≤ 370 мс на вузлі (Lобр, ЛР 1)
+DETECTOR = Detector(MODEL, THREADS)
+state = {"boxes": [], "rows": []}    # останній результат і журнал
+
+
+def process(frame, t):
+    """Перетворення кадру: лінія підрахунку, виявлення людей моделлю ONNX і накладання."""
     h, w = frame.shape[:2]
     (x1, y1), (x2, y2) = LINE
     cv2.line(frame, (int(x1 * w), int(y1 * h)), (int(x2 * w), int(y2 * h)),
              (0, 255, 255), 3, cv2.LINE_AA)
-    # мітка часу запису; вбудовані шрифти OpenCV — лише латиниця
-    cv2.putText(frame, f"{t:6.2f} s", (20, 50), cv2.FONT_HERSHEY_SIMPLEX,
-                1.2, (255, 255, 255), 2, cv2.LINE_AA)
+    if round(t * FPS) % (FPS // ANALYSIS_FPS) == 0:      # кадр аналізу
+        start = time.perf_counter()
+        state["boxes"] = DETECTOR(frame)
+        state["rows"].append((f"{t:.2f}", len(state["boxes"]),
+                              round(1000 * (time.perf_counter() - start))))
+    for y0, x0, y1, x1 in state["boxes"]:                # рамки — між аналізами
+        cv2.rectangle(frame, (int(x0 * WIDTH), int(y0 * HEIGHT)),
+                      (int(x1 * WIDTH), int(y1 * HEIGHT)), (0, 255, 0), 2)
+    cv2.putText(frame, f"{t:6.2f} s  people: {len(state['boxes'])}",
+                (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255),
+                2, cv2.LINE_AA)
     return frame
 
 
@@ -128,6 +142,9 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     CSV_FILE.parent.mkdir(parents=True, exist_ok=True)
     frames = transform()
+    with open("results/people.csv", "w", newline="") as f:
+        csv.writer(f).writerows(
+            [("t_s", "people", "frame_ms")] + state["rows"])
     duration = frames / FPS
     raw_kbps = WIDTH * HEIGHT * FPS * DEPTH / 1000
     print(f"Еталон: {frames} кадрів, {duration:.1f} с, "
