@@ -4,6 +4,7 @@ graph TB
             camIn["IP-камера входу"]
             camHall["IP-камера зали"]
             irCounter["Інфрачервоний лічильник проходів"]
+            hallSensors["Датчики присутності й CO₂"]
         end
         edge["Периферійний вузол у залі, міні-ПК<br/>приймання відео, детектор і трекер,<br/>підрахунок перетинів, злиття даних,<br/>локальний буфер, пакувальник HLS"]
         board["Табло біля входу<br/>дисплей із браузером"]
@@ -16,6 +17,7 @@ graph TB
     camIn -->|"RTSP, H.264"| edge
     camHall -->|"RTSP, H.264"| edge
     irCounter -->|"RS-485, події проходів"| edge
+    hallSensors -->|"MQTT, телеметрія"| edge
     edge -->|"HTTPS, заповненість"| board
     edge -->|"HLS по HTTPS, живе відео"| librarianPc
     librarianPc -->|"HTTPS, коригування"| edge
