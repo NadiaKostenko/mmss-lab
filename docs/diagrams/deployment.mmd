@@ -1,29 +1,41 @@
 graph TB
     subgraph lan["Локальна мережа бібліотеки"]
         subgraph sensors["Пристрої в залі"]
-            camIn["IP-камера входу"]
-            camHall["IP-камера зали"]
-            irCounter["Інфрачервоний лічильник проходів"]
-            hallSensors["Датчики присутності й CO₂"]
+            camIn["IP-камера входу<br/>1280 × 720, 15 кадр/с"]
+            camHall["IP-камера зали<br/>(не реалізовано)"]
+            hallSensors["Лічильник проходів, датчики присутності й CO₂<br/>(емулятор sensors.py)"]
         end
-        edge["Периферійний вузол у залі, міні-ПК<br/>приймання відео, детектор і трекер,<br/>підрахунок перетинів, злиття даних,<br/>локальний буфер, пакувальник HLS"]
-        board["Табло біля входу<br/>дисплей із браузером"]
-        librarianPc["ПК чергового бібліотекаря<br/>браузер: панель"]
+        subgraph edge["Периферійний вузол у залі, міні-ПК"]
+            pipeline["Конвеєр відео pipeline.py<br/>модель float32, 1 потік (ADR-0007)"]
+            packager["Пакувальник HLS"]
+            edgeBroker["edge-broker<br/>Mosquitto, 0,5 процесора, 128 МБ"]
+            gateway["gateway<br/>буфер SQLite 260 000 записів,<br/>0,25 процесора, 128 МБ"]
+        end
+        librarianPc["ПК чергового бібліотекаря<br/>браузер: player.html"]
+        board["Табло біля входу<br/>(не реалізовано)"]
     end
-    server["Сервер у хмарі<br/>брокер повідомлень, сервіс заповненості,<br/>сховище статистики, вебсервіс і API,<br/>керування вузлами"]
-    phone["Телефон відвідувача<br/>мобільний браузер"]
-    adminPc["ПК адміністрації та ІТ-адміністратора<br/>браузер"]
+    subgraph cloud["Сервер у хмарі"]
+        cloudBroker["cloud-broker<br/>Mosquitto"]
+        collector["collector<br/>SQLite telemetry.db"]
+        web["Вебсервіс, сервіс заповненості,<br/>керування вузлами (не реалізовано)"]
+    end
+    phone["Телефон відвідувача<br/>(не реалізовано)"]
+    adminPc["ПК адміністрації та ІТ-адміністратора<br/>(не реалізовано)"]
 
-    camIn -->|"RTSP, H.264"| edge
-    camHall -->|"RTSP, H.264"| edge
-    irCounter -->|"RS-485, події проходів"| edge
-    hallSensors -->|"MQTT, телеметрія"| edge
-    edge -->|"HTTPS, заповненість"| board
-    edge -->|"HLS по HTTPS, живе відео"| librarianPc
-    librarianPc -->|"HTTPS, коригування"| edge
-    edge -->|"телеметрія, лише числа"| server
-    server -->|"нова версія моделі"| edge
-    server -->|"HTTPS, стан і сповіщення"| librarianPc
-    server -->|"HTTPS, вільні місця"| phone
-    server -->|"HTTPS, звіти і стан вузлів"| adminPc
-    adminPc -->|"HTTPS, нова версія моделі"| server
+    camIn -->|"RTSP, H.264"| pipeline
+    camHall -.->|"RTSP, H.264"| pipeline
+    pipeline -->|"кадри з рамками"| packager
+    packager -->|"HLS по HTTP, лише локальна мережа"| librarianPc
+    hallSensors -->|"MQTT, покази"| edgeBroker
+    edgeBroker -->|"MQTT"| gateway
+    gateway -->|"MQTT QoS 1, лише числа, 1000 кбіт/с"| cloudBroker
+    cloudBroker -->|"MQTT"| collector
+    pipeline -.->|"кількість людей"| board
+    librarianPc -.->|"HTTPS, коригування"| edge
+    collector -.->|"телеметрія"| web
+    web -.->|"нова версія моделі"| pipeline
+    web -.->|"HTTPS, вільні місця"| phone
+    web -.->|"HTTPS, звіти і стан вузлів"| adminPc
+
+    classDef todo stroke-dasharray: 5 5,color:#666
+    class camHall,board,web,phone,adminPc todo

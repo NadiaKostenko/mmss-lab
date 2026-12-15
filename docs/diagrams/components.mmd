@@ -1,42 +1,47 @@
 graph TB
-    subgraph video["Канал відео"]
-        ingest["Приймання відеопотоків"]
-        hls["Пакувальник HLS<br/>з накладеною лінією"]
+    subgraph video["Канал відео (ЛР 2, ЛР 4)"]
+        decode["Декодування<br/>OpenCV"]
+        transform["Перетворення<br/>15 кадр/с, 1280 × 720, лінія підрахунку"]
+        model["Інтелектуальний модуль<br/>ai/detect.py, SSD-MobileNet v1 float32,<br/>3 кадри аналізу/с"]
+        hls["Пакувальник HLS<br/>H.264, драбина 1000 / 450 / 250 кбіт/с"]
+        player["Плеєр hls.js<br/>stream/player.html"]
     end
-    subgraph counting["Канал підрахунку"]
-        detector["Детектор і трекер людей"]
-        crossing["Підрахунок перетинів лінії"]
-        counterAdapter["Адаптер лічильника проходів"]
+    subgraph sensing["Канал телеметрії (ЛР 3)"]
+        sensors["Датчики зали: проходи,<br/>присутність, CO₂ (емулятор)"]
+        edgeBroker["Брокер периферії<br/>Mosquitto"]
+        gateway["Шлюз<br/>буфер SQLite, QoS 1"]
+        cloudBroker["Серверний брокер<br/>Mosquitto"]
+        collector["Підписник<br/>перевірка схеми, запис у SQLite"]
+    end
+    subgraph planned["Заплановано в ЛР 1, не реалізовано"]
+        tracker["Трекер і підрахунок<br/>перетинів лінії"]
         fusion["Злиття даних<br/>камера + лічильник"]
-        buffer["Локальний буфер повідомлень"]
-    end
-    subgraph core["Обробка та подання"]
-        broker["Брокер повідомлень"]
+        board["Табло біля входу"]
         occupancy["Сервіс заповненості<br/>сповіщення, коригування, журнал"]
-        stats["Сховище статистики"]
         web["Вебсервіс і API"]
         ops["Керування вузлами<br/>оновлення моделі, стан вузлів"]
+        clients["Мобільна сторінка, панелі<br/>бібліотекаря, адміністрації та ІТ-адміністратора"]
     end
-    board["Табло біля входу"]
-    clients["Клієнти: мобільна сторінка, панелі бібліотекаря,<br/>адміністрації та ІТ-адміністратора"]
 
-    ingest -->|"кадри"| detector
-    ingest -->|"кадри входу"| hls
-    detector -->|"треки людей"| crossing
-    detector -->|"кількість у залі"| fusion
-    crossing -->|"входи й виходи"| fusion
-    counterAdapter -->|"події проходів"| fusion
-    fusion -->|"заповненість"| board
-    fusion -->|"заповненість, коригування"| buffer
-    buffer -->|"телеметрія, сигнали стану"| broker
-    broker -->|"телеметрія"| occupancy
-    broker -->|"сигнали стану"| ops
-    ops -->|"нова версія моделі"| detector
-    ops -->|"стан вузлів"| web
-    web -->|"нова версія моделі"| ops
-    occupancy -->|"агрегати"| stats
-    occupancy -->|"стан, сповіщення, журнал"| web
-    stats -->|"звіти"| web
-    web -->|"дані для відображення"| clients
-    clients -->|"коригування лічильника"| fusion
-    hls -->|"живе відео, лише панель"| clients
+    decode -->|"кадри"| transform
+    transform -->|"кадр аналізу"| model
+    model -->|"рамки й кількість людей"| transform
+    transform -->|"кадри з лінією й рамками"| hls
+    hls -->|"сегменти HLS, лише локальна мережа"| player
+    sensors -->|"MQTT, покази й стан"| edgeBroker
+    edgeBroker -->|"покази"| gateway
+    gateway -->|"MQTT QoS 1, пакети показів"| cloudBroker
+    cloudBroker -->|"покази"| collector
+    model -.->|"кількість людей"| tracker
+    tracker -.->|"входи й виходи"| fusion
+    edgeBroker -.->|"проходи"| fusion
+    fusion -.->|"заповненість"| board
+    collector -.->|"телеметрія"| occupancy
+    occupancy -.->|"стан, сповіщення, журнал"| web
+    web -.->|"дані для відображення"| clients
+    clients -.->|"коригування лічильника"| fusion
+    cloudBroker -.->|"сигнали стану"| ops
+    ops -.->|"нова версія моделі"| model
+
+    classDef todo stroke-dasharray: 5 5,color:#666
+    class tracker,fusion,board,occupancy,web,ops,clients todo
